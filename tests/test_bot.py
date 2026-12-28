@@ -260,6 +260,7 @@ class FakeMessage:
         self.content = content
         self.author = FakeAuthor(author, is_bot)
         self.channel = SimpleNamespace(name=channel_name, send=AsyncMock())
+        self.guild = object()
         self._state = None
         self.attachments = []
 
@@ -338,7 +339,10 @@ class DiscordBotTests(unittest.IsolatedAsyncioTestCase):
     async def test_commands_are_ignored_in_dms(self):
         discord_bot = await self.make_bot()
         message = FakeMessage("?hello")
-        message.channel = SimpleNamespace(send=AsyncMock())
+        message.guild = None
+        message.channel = SimpleNamespace(
+            name=discord_bot.config.channel_name, send=AsyncMock()
+        )
 
         await self.process_message(discord_bot, message)
 

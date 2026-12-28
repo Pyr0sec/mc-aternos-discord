@@ -241,7 +241,11 @@ class AternosDiscordBot(commands.Bot):
         logger.info("Bot conectado como %s", self.user)
 
     async def on_message(self, message):
-        if message.author.bot or message.author == self.user:
+        if (
+            message.author.bot
+            or message.author == self.user
+            or message.guild is None
+        ):
             return
 
         channel_name = getattr(message.channel, "name", None)
