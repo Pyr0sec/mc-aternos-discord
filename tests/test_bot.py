@@ -3,7 +3,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
 
-import aternos_server_bot as bot
+import bot
 
 
 class RuntimeCompatibilityTests(unittest.TestCase):

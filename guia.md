@@ -52,7 +52,7 @@ El bot no lee `.env` por sí solo, así que expórtalo antes de ejecutarlo:
 set -a
 source .env
 set +a
-python aternos_server_bot.py
+python bot.py
 ```
 
 Deberías ver en los logs algo como `Bot conectado como ...`.

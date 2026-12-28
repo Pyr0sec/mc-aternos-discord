@@ -2,7 +2,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock
 
-import aternos_client as ac
+import client as ac
 
 
 TOKEN_SCRIPT = """<head><script type='text/javascript'>(() => /*window[AJAX_TOKEN]=(window["document"]["prepend"]!==window["document"]["append"])?"NAVEGADOR":"BOT";*/{window[["EN","K","X_TO","AJA"].reverse().join('')]=(window[["ap","M"].reverse().join('')]["prototype"]&&window["document"]&&window["document"]["getElementById"]&&window[["oemiTtes","tu"].map(s => s.split('').reverse().join('')).join('')]&&window["document"]["prepend"]&&window["document"]["prepend"]!==window["document"]["append"])?("NAVE"+"GADOR"):("BO"+"T");})();</script></head>"""

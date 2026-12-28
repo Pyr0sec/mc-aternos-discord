@@ -39,7 +39,7 @@ El bot lee las variables del entorno del proceso; no carga `.env` automáticamen
 set -a
 source .env
 set +a
-python aternos_server_bot.py
+python bot.py
 ```
 
 | Variable | Obligatoria | Valor por defecto | Descripción |
@@ -56,7 +56,7 @@ python aternos_server_bot.py
 
 Si falta una variable obligatoria o un valor numérico no es un número positivo, el bot termina al arrancar con un mensaje de configuración claro.
 
-El bot usa la API actual de Aternos mediante `aternos_client.py` (login JSON con cabecera `X-Ajax-Token`). Al iniciar sesión guarda la cookie en `~/.aternos_session` (permisos `600`) para reutilizarla y no repetir el login en cada arranque. Si Aternos muestra un captcha hCaptcha tras varios intentos fallidos, espera unos minutos e inténtalo de nuevo.
+El bot usa la API actual de Aternos mediante `client.py` (login JSON con cabecera `X-Ajax-Token`). Al iniciar sesión guarda la cookie en `~/.aternos_session` (permisos `600`) para reutilizarla y no repetir el login en cada arranque. Si Aternos muestra un captcha hCaptcha tras varios intentos fallidos, espera unos minutos e inténtalo de nuevo.
 
 ## Comandos
 
@@ -73,7 +73,7 @@ Solo se atiende una operación de arranque/parada a la vez; si llega otro comand
 ## Ejecución local
 
 ```bash
-python aternos_server_bot.py
+python bot.py
 ```
 
 ## Despliegue
@@ -81,13 +81,13 @@ python aternos_server_bot.py
 El `Procfile` define el proceso worker:
 
 ```text
-worker: python aternos_server_bot.py
+worker: python bot.py
 ```
 
 Configura las variables de entorno en el panel del proveedor (no subas `.env` al repositorio).
 
 - **Railway**: crea un proyecto desde el repositorio, deja que use el `Procfile` y añade las variables en **Variables**. Asegúrate de usar Python 3.11.9 (`runtime.txt` / `.python-version`).
-- **Render**: crea un **Background Worker** con build `pip install -r requirements.txt`, start `python aternos_server_bot.py` y define `PYTHON_VERSION=3.11.9` junto con las demás variables.
+- **Render**: crea un **Background Worker** con build `pip install -r requirements.txt`, start `python bot.py` y define `PYTHON_VERSION=3.11.9` junto con las demás variables.
 - **VPS**: clona el repositorio, crea un entorno virtual con Python 3.11.9, instala `requirements.txt`, exporta las variables (o cárgalas desde un archivo de entorno) y ejecuta el proceso con systemd, supervisor o tmux.
 
 ## Prueba manual

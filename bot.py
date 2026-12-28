@@ -24,7 +24,7 @@ import discord
 from discord.ext import commands
 from mcstatus import JavaServer
 
-from aternos_client import Client
+from client import Client
 
 logger = logging.getLogger(__name__)
 
@@ -79,15 +79,10 @@ def _positive_float(env: Mapping[str, str], name: str, default: float) -> float:
 
 def load_config(environ: Mapping[str, str]) -> Config:
     """Lee y valida la configuración desde variables de entorno."""
-    missing = [
-        name
-        for name in REQUIRED_ENV_VARS
-        if not environ.get(name, "").strip()
-    ]
+    missing = [name for name in REQUIRED_ENV_VARS if not environ.get(name, "").strip()]
     if missing:
         raise ValueError(
-            "Faltan variables de entorno obligatorias: "
-            + ", ".join(missing)
+            "Faltan variables de entorno obligatorias: " + ", ".join(missing)
         )
 
     server_name = normalize_server_name(environ["ATERNOS_SERVER_NAME"])
@@ -241,11 +236,7 @@ class AternosDiscordBot(commands.Bot):
         logger.info("Bot conectado como %s", self.user)
 
     async def on_message(self, message):
-        if (
-            message.author.bot
-            or message.author == self.user
-            or message.guild is None
-        ):
+        if message.author.bot or message.author == self.user or message.guild is None:
             return
 
         channel_name = getattr(message.channel, "name", None)
@@ -304,9 +295,7 @@ class AternosDiscordBot(commands.Bot):
         except Exception as exc:
             self._aternos_server = None
             logger.exception("Error al iniciar el servidor")
-            await message.channel.send(
-                f"No se pudo iniciar el servidor: {exc}"
-            )
+            await message.channel.send(f"No se pudo iniciar el servidor: {exc}")
         finally:
             self._operation_lock.release()
 
@@ -322,9 +311,7 @@ class AternosDiscordBot(commands.Bot):
         except Exception as exc:
             self._aternos_server = None
             logger.exception("Error al detener el servidor")
-            await message.channel.send(
-                f"No se pudo detener el servidor: {exc}"
-            )
+            await message.channel.send(f"No se pudo detener el servidor: {exc}")
         finally:
             self._operation_lock.release()
 
