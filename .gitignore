@@ -3,6 +3,7 @@
 .sass-cache
 .DS_store
 .superpowers/
+.worktrees/
 docs/
 .docs/
 __pycache__/
