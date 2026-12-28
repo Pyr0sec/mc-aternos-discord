@@ -249,6 +249,7 @@ class FakeAuthor:
     def __init__(self, name, is_bot=False):
         self.name = name
         self.bot = is_bot
+        self.id = 1
 
     def __str__(self):
         return self.name
@@ -259,6 +260,18 @@ class FakeMessage:
         self.content = content
         self.author = FakeAuthor(author, is_bot)
         self.channel = SimpleNamespace(name=channel_name, send=AsyncMock())
+        self._state = None
+        self.attachments = []
+
+
+class FakeContext(bot.commands.Context):
+    async def send(self, *args, **kwargs):
+        return await self.channel.send(*args, **kwargs)
+
+
+class TestAternosDiscordBot(bot.AternosDiscordBot):
+    async def get_context(self, origin, /, *, cls=FakeContext):
+        return await super().get_context(origin, cls=cls)
 
 
 class DiscordBotTests(unittest.IsolatedAsyncioTestCase):
@@ -270,11 +283,77 @@ class DiscordBotTests(unittest.IsolatedAsyncioTestCase):
             server_name="mi-servidor.aternos.me",
         )
 
-    def make_bot(self):
-        return bot.AternosDiscordBot(self.make_config())
+    async def make_bot(self):
+        discord_bot = TestAternosDiscordBot(self.make_config())
+        await discord_bot._async_setup_hook()
+        discord_bot._connection.user = SimpleNamespace(id=999)
+        await discord_bot.setup_hook()
+        return discord_bot
+
+    async def process_message(self, discord_bot, message):
+        message._state = discord_bot._connection
+        await discord_bot.on_message(message)
+
+    async def test_bot_registers_expected_commands(self):
+        discord_bot = await self.make_bot()
+
+        self.assertEqual(
+            set(discord_bot.all_commands),
+            {"hello", "server_start", "server_stop"},
+        )
+
+    async def test_commands_remain_case_insensitive_and_trim_whitespace(self):
+        discord_bot = await self.make_bot()
+        message = FakeMessage("  ?HELLO  ")
+
+        await self.process_message(discord_bot, message)
+
+        message.channel.send.assert_awaited_once_with("Hello Alice!")
+
+    async def test_unknown_and_extra_argument_messages_are_ignored(self):
+        discord_bot = await self.make_bot()
+        messages = [
+            FakeMessage("?unknown"),
+            FakeMessage("?hello extra"),
+            FakeMessage("?server_start extra"),
+        ]
+        factory = Mock()
+
+        with patch.object(bot, "create_aternos_server", factory):
+            for message in messages:
+                await self.process_message(discord_bot, message)
+
+        factory.assert_not_called()
+        for message in messages:
+            message.channel.send.assert_not_awaited()
+
+    async def test_commands_are_ignored_outside_configured_channel(self):
+        discord_bot = await self.make_bot()
+        message = FakeMessage("?hello", channel_name="general")
+
+        await self.process_message(discord_bot, message)
+
+        message.channel.send.assert_not_awaited()
+
+    async def test_commands_are_ignored_in_dms(self):
+        discord_bot = await self.make_bot()
+        message = FakeMessage("?hello")
+        message.channel = SimpleNamespace(send=AsyncMock())
+
+        await self.process_message(discord_bot, message)
+
+        message.channel.send.assert_not_awaited()
+
+    async def test_bot_authored_commands_are_ignored(self):
+        discord_bot = await self.make_bot()
+        message = FakeMessage("?hello", is_bot=True)
+
+        await self.process_message(discord_bot, message)
+
+        message.channel.send.assert_not_awaited()
 
     async def test_bot_enables_message_content_intent(self):
-        discord_bot = self.make_bot()
+        discord_bot = await self.make_bot()
 
         self.assertTrue(discord_bot.intents.message_content)
         self.assertTrue(discord_bot.intents.messages)
@@ -295,7 +374,7 @@ class DiscordBotTests(unittest.IsolatedAsyncioTestCase):
         fake_client.login.assert_called_once_with("user", "pass")
 
     async def test_get_server_caches_selected_server(self):
-        discord_bot = self.make_bot()
+        discord_bot = await self.make_bot()
         server = object()
         factory = Mock(return_value=server)
 
@@ -308,35 +387,35 @@ class DiscordBotTests(unittest.IsolatedAsyncioTestCase):
         factory.assert_called_once_with(discord_bot.config)
 
     async def test_hello_command_replies_in_configured_channel(self):
-        discord_bot = self.make_bot()
+        discord_bot = await self.make_bot()
         message = FakeMessage("?hello")
 
-        await discord_bot.on_message(message)
+        await self.process_message(discord_bot, message)
 
         message.channel.send.assert_awaited_once_with("Hello Alice!")
 
     async def test_ignores_bots_other_channels_and_dms(self):
-        discord_bot = self.make_bot()
+        discord_bot = await self.make_bot()
         bot_message = FakeMessage("?hello", is_bot=True)
         other_channel = FakeMessage("?hello", channel_name="general")
         dm = FakeMessage("?hello")
         dm.channel = SimpleNamespace(send=AsyncMock())
 
         for message in (bot_message, other_channel, dm):
-            await discord_bot.on_message(message)
+            await self.process_message(discord_bot, message)
 
         for message in (bot_message, other_channel, dm):
             message.channel.send.assert_not_awaited()
 
     async def test_start_command_announces_when_online(self):
-        discord_bot = self.make_bot()
+        discord_bot = await self.make_bot()
         server = SimpleNamespace(address="mi-servidor.aternos.me:25565")
         message = FakeMessage("?server_start")
         start_wait = AsyncMock(return_value=True)
 
         with patch.object(bot, "create_aternos_server", return_value=server):
             with patch.object(bot, "start_and_wait", start_wait):
-                await discord_bot.on_message(message)
+                await self.process_message(discord_bot, message)
 
         texts = [call.args[0] for call in message.channel.send.await_args_list]
         self.assertTrue(any("Iniciando" in text for text in texts))
@@ -345,7 +424,7 @@ class DiscordBotTests(unittest.IsolatedAsyncioTestCase):
         )
 
     async def test_start_command_reports_timeout(self):
-        discord_bot = self.make_bot()
+        discord_bot = await self.make_bot()
         server = SimpleNamespace(address="mi-servidor.aternos.me:25565")
         message = FakeMessage("?server_start")
 
@@ -353,7 +432,7 @@ class DiscordBotTests(unittest.IsolatedAsyncioTestCase):
             with patch.object(
                 bot, "start_and_wait", AsyncMock(return_value=False)
             ):
-                await discord_bot.on_message(message)
+                await self.process_message(discord_bot, message)
 
         texts = " ".join(
             call.args[0] for call in message.channel.send.await_args_list
@@ -361,13 +440,13 @@ class DiscordBotTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("no estuvo en línea", texts.lower())
 
     async def test_start_command_reports_error(self):
-        discord_bot = self.make_bot()
+        discord_bot = await self.make_bot()
         message = FakeMessage("?server_start")
 
         with patch.object(
             bot, "create_aternos_server", side_effect=RuntimeError("boom")
         ):
-            await discord_bot.on_message(message)
+            await self.process_message(discord_bot, message)
 
         texts = " ".join(
             call.args[0] for call in message.channel.send.await_args_list
@@ -375,11 +454,11 @@ class DiscordBotTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("boom", texts)
 
     async def test_second_command_reports_operation_in_progress(self):
-        discord_bot = self.make_bot()
+        discord_bot = await self.make_bot()
         message = FakeMessage("?server_start")
 
         async with discord_bot._operation_lock:
-            await discord_bot.on_message(message)
+            await self.process_message(discord_bot, message)
 
         message.channel.send.assert_awaited_once()
         self.assertIn(
@@ -388,7 +467,7 @@ class DiscordBotTests(unittest.IsolatedAsyncioTestCase):
         )
 
     async def test_failed_start_invalidates_cached_server(self):
-        discord_bot = self.make_bot()
+        discord_bot = await self.make_bot()
         first_server = SimpleNamespace(address="mi-servidor.aternos.me:25565")
         second_server = SimpleNamespace(address="mi-servidor.aternos.me:25565")
         factory = Mock(side_effect=[first_server, second_server])
@@ -396,14 +475,14 @@ class DiscordBotTests(unittest.IsolatedAsyncioTestCase):
 
         with patch.object(bot, "create_aternos_server", factory):
             with patch.object(bot, "start_and_wait", start_wait):
-                await discord_bot.on_message(FakeMessage("?server_start"))
-                await discord_bot.on_message(FakeMessage("?server_start"))
+                await self.process_message(discord_bot, FakeMessage("?server_start"))
+                await self.process_message(discord_bot, FakeMessage("?server_start"))
 
         self.assertEqual(factory.call_count, 2)
         self.assertIs(discord_bot._aternos_server, second_server)
 
     async def test_failed_stop_invalidates_cached_server(self):
-        discord_bot = self.make_bot()
+        discord_bot = await self.make_bot()
         first_server = SimpleNamespace(
             stop=Mock(side_effect=RuntimeError("sesión expirada"))
         )
@@ -411,20 +490,20 @@ class DiscordBotTests(unittest.IsolatedAsyncioTestCase):
         factory = Mock(side_effect=[first_server, second_server])
 
         with patch.object(bot, "create_aternos_server", factory):
-            await discord_bot.on_message(FakeMessage("?server_stop"))
-            await discord_bot.on_message(FakeMessage("?server_stop"))
+            await self.process_message(discord_bot, FakeMessage("?server_stop"))
+            await self.process_message(discord_bot, FakeMessage("?server_stop"))
 
         self.assertEqual(factory.call_count, 2)
         second_server.stop.assert_called_once()
         self.assertIs(discord_bot._aternos_server, second_server)
 
     async def test_stop_command_stops_server(self):
-        discord_bot = self.make_bot()
+        discord_bot = await self.make_bot()
         server = SimpleNamespace(stop=Mock())
         message = FakeMessage("?server_stop")
 
         with patch.object(bot, "create_aternos_server", return_value=server):
-            await discord_bot.on_message(message)
+            await self.process_message(discord_bot, message)
 
         server.stop.assert_called_once()
         texts = " ".join(

@@ -21,6 +21,7 @@ def ensure_python_311(version: tuple[int, int, int]) -> None:
 ensure_python_311(sys.version_info[:3])
 
 import discord
+from discord.ext import commands
 from mcstatus import JavaServer
 
 from aternos_client import Client
@@ -194,16 +195,40 @@ def create_aternos_server(config: Config):
     return find_server(client, config.server_name)
 
 
-class AternosDiscordBot(discord.Client):
-    """Cliente de Discord con los comandos de control de Aternos."""
+def _command_prefix(_bot, message):
+    content = message.content
+    leading_whitespace = content[: len(content) - len(content.lstrip())]
+    return f"{leading_whitespace}?"
+
+
+def _is_exact_command(ctx: commands.Context) -> bool:
+    command = ctx.command
+    return (
+        command is not None
+        and ctx.message.content.strip().lower() == f"?{command.name}"
+    )
+
+
+class AternosDiscordBot(commands.Bot):
+    """Bot de Discord con comandos de control de Aternos."""
 
     def __init__(self, config: Config):
         intents = discord.Intents.default()
         intents.message_content = True
-        super().__init__(intents=intents)
+        super().__init__(
+            command_prefix=_command_prefix,
+            case_insensitive=True,
+            help_command=None,
+            intents=intents,
+            strip_after_prefix=False,
+        )
         self.config = config
         self._aternos_server = None
         self._operation_lock = asyncio.Lock()
+        self.add_check(_is_exact_command)
+
+    async def setup_hook(self):
+        await self.add_cog(AternosCommands(self))
 
     async def get_server(self):
         if self._aternos_server is None:
@@ -223,16 +248,27 @@ class AternosDiscordBot(discord.Client):
         if channel_name != self.config.channel_name:
             return
 
-        username = str(message.author).split("#")[0]
-        content = message.content.strip().lower()
-        logger.info("%s: %s (%s)", username, message.content, channel_name)
+        logger.info("%s: %s (%s)", message.author, message.content, channel_name)
+        await self.process_commands(message)
 
-        if content == "?hello":
-            await message.channel.send(f"Hello {username}!")
-        elif content == "?server_start":
-            await self._handle_start(message)
-        elif content == "?server_stop":
-            await self._handle_stop(message)
+    async def on_command_error(
+        self, ctx: commands.Context, error: commands.CommandError
+    ):
+        if isinstance(
+            error,
+            (
+                commands.CheckFailure,
+                commands.CommandNotFound,
+                commands.TooManyArguments,
+            ),
+        ):
+            return
+        logger.error(
+            "Error al procesar el comando %s: %s",
+            ctx.command,
+            error,
+            exc_info=(type(error), error, error.__traceback__),
+        )
 
     async def _handle_start(self, message):
         if self._operation_lock.locked():
@@ -287,6 +323,26 @@ class AternosDiscordBot(discord.Client):
             )
         finally:
             self._operation_lock.release()
+
+
+class AternosCommands(commands.Cog):
+    """Comandos de Discord que controlan el servidor de Aternos."""
+
+    def __init__(self, bot: AternosDiscordBot):
+        self.bot = bot
+
+    @commands.command()
+    async def hello(self, ctx: commands.Context):
+        username = str(ctx.author).split("#")[0]
+        await ctx.send(f"Hello {username}!")
+
+    @commands.command()
+    async def server_start(self, ctx: commands.Context):
+        await self.bot._handle_start(ctx.message)
+
+    @commands.command()
+    async def server_stop(self, ctx: commands.Context):
+        await self.bot._handle_stop(ctx.message)
 
 
 def main() -> None:
